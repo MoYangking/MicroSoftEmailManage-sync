@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DB Sync</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #101214;
+      --panel: #191d21;
+      --line: #2e353c;
+      --text: #eef2f5;
+      --muted: #9aa7b2;
+      --accent: #3bb273;
+      --warn: #f4b942;
+      --danger: #ee6352;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Arial, "Microsoft YaHei", sans-serif;
+    }
+    main {
+      width: min(1080px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 24px; }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 16px;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 18px;
+    }
+    h2 {
+      margin: 0 0 14px;
+      font-size: 16px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    button {
+      border: 1px solid var(--line);
+      background: #222932;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button.primary { background: var(--accent); color: #06140d; border-color: var(--accent); }
+    button:disabled { opacity: .55; cursor: wait; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .row:last-child { border-bottom: 0; }
+    .label { color: var(--muted); }
+    code, pre {
+      font-family: Consolas, Monaco, monospace;
+      font-size: 13px;
+    }
+    code {
+      color: #d8dee9;
+      word-break: break-all;
+      text-align: right;
+    }
+    textarea {
+      width: 100%;
+      min-height: 130px;
+      resize: vertical;
+      background: #0c0e10;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px;
+    }
+    pre {
+      min-height: 180px;
+      max-height: 320px;
+      overflow: auto;
+      background: #0c0e10;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px;
+      color: #b7f7c7;
+      white-space: pre-wrap;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #27313a;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .pill.ok { background: rgba(59,178,115,.18); color: #8ee8b6; }
+    .pill.warn { background: rgba(244,185,66,.18); color: #ffd77b; }
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+      header { align-items: flex-start; flex-direction: column; }
+      code { text-align: left; }
+      .row { flex-direction: column; gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Database Sync</h1>
+        <p id="subtitle" class="label">Syncing SQLite data with GitHub.</p>
+      </div>
+      <span id="ready" class="pill">loading</span>
+    </header>
+
+    <div class="grid">
+      <section>
+        <h2>Actions</h2>
+        <div class="actions">
+          <button class="primary" data-action="/sync/api/sync-now">Sync now</button>
+          <button data-action="/sync/api/pull">Pull</button>
+          <button data-action="/sync/api/push">Push</button>
+          <button data-action="/sync/api/relink">Relink targets</button>
+          <button data-action="/sync/api/init">Initialize</button>
+        </div>
+        <pre id="log">Ready.</pre>
+      </section>
+
+      <section>
+        <h2>Status</h2>
+        <div class="row"><span class="label">Repository</span><code id="repo">-</code></div>
+        <div class="row"><span class="label">Branch</span><code id="branch">-</code></div>
+        <div class="row"><span class="label">Dirty</span><code id="dirty">-</code></div>
+        <div class="row"><span class="label">Local HEAD</span><code id="head">-</code></div>
+        <div class="row"><span class="label">Remote HEAD</span><code id="remote_head">-</code></div>
+        <div class="row"><span class="label">History dir</span><code id="hist_dir">-</code></div>
+      </section>
+    </div>
+
+    <section style="margin-top:16px;">
+      <h2>Sync Targets</h2>
+      <textarea id="targets"></textarea>
+      <div class="actions" style="margin-top:10px;">
+        <button class="primary" id="saveTargets">Save targets</button>
+        <button id="refresh">Refresh</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const ids = (name) => document.getElementById(name);
+    const logBox = ids("log");
+    let busy = false;
+
+    function appendLog(text) {
+      const stamp = new Date().toLocaleTimeString();
+      logBox.textContent += `\n[${stamp}] ${text}`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function shortHash(value) {
+      return value ? value.slice(0, 10) : "-";
+    }
+
+    async function jsonFetch(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!data.ok && data.error) throw new Error(data.error);
+      return data;
+    }
+
+    async function loadStatus() {
+      const status = await (await fetch("/sync/api/status")).json();
+      ids("repo").textContent = status.repo || "-";
+      ids("branch").textContent = status.branch || "-";
+      ids("dirty").textContent = status.dirty ? "yes" : "no";
+      ids("head").textContent = shortHash(status.head);
+      ids("remote_head").textContent = shortHash(status.remote_head);
+      ids("hist_dir").textContent = status.hist_dir || "-";
+      ids("targets").value = Array.isArray(status.targets) ? status.targets.join("\n") : "";
+      ids("ready").textContent = status.ready ? "synced" : "pending";
+      ids("ready").className = status.ready ? "pill ok" : "pill warn";
+    }
+
+    async function runAction(url) {
+      if (busy) return;
+      busy = true;
+      document.querySelectorAll("button").forEach((button) => button.disabled = true);
+      appendLog(`POST ${url}`);
+      try {
+        const result = await jsonFetch(url, { method: "POST" });
+        appendLog(JSON.stringify(result));
+        await loadStatus();
+      } catch (error) {
+        appendLog(`ERROR ${error.message}`);
+      } finally {
+        busy = false;
+        document.querySelectorAll("button").forEach((button) => button.disabled = false);
+      }
+    }
+
+    document.querySelectorAll("[data-action]").forEach((button) => {
+      button.addEventListener("click", () => runAction(button.dataset.action));
+    });
+
+    ids("saveTargets").addEventListener("click", async () => {
+      const targets = ids("targets").value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+      try {
+        await jsonFetch("/sync/api/targets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targets })
+        });
+        appendLog("Targets saved.");
+        await loadStatus();
+      } catch (error) {
+        appendLog(`ERROR ${error.message}`);
+      }
+    });
+
+    ids("refresh").addEventListener("click", loadStatus);
+    loadStatus().catch((error) => appendLog(`ERROR ${error.message}`));
+  </script>
+</body>
+</html>

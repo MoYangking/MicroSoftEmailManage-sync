@@ -1,0 +1,11 @@
+docs/
+data/
+html/
+mail.db
+*.log
+.env
+.env.*
+auth.json
+runtime.env
+__pycache__/
+*.pyc
